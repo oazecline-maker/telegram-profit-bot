@@ -1,0 +1,159 @@
+# bot.py
+
+```python
+import json
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.filters import Command
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+
+TOKEN = "YOUR_TOKEN"
+ADMIN_ID = 123456789  # your Telegram ID
+
+bot = Bot(token=TOKEN)
+dp = Dispatcher()
+
+# Load users
+try:
+    users = json.load(open("users.json", "r"))
+except:
+    users = {}
+
+# Load available login IDs
+try:
+    ids = json.load(open("ids.json", "r"))
+except:
+    ids = []
+
+
+def save_users():
+    json.dump(users, open("users.json", "w"), indent=4)
+
+
+def save_ids():
+    json.dump(ids, open("ids.json", "w"), indent=4)
+
+# Buttons
+def main_menu():
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="Profile")],
+            [KeyboardButton(text="Balance")],
+            [KeyboardButton(text="Refresh Balance")],
+            [KeyboardButton(text="Log Out")],
+        ],
+        resize_keyboard=True
+    )
+
+
+def login_menu():
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="Login")]],
+        resize_keyboard=True
+    )
+
+# /start
+@dp.message(Command("start"))
+async def start(msg: types.Message):
+    uid = str(msg.from_user.id)
+
+    if uid in users:
+        await msg.answer("You are already logged in ✔", reply_markup=main_menu())
+    else:
+        await msg.answer("Welcome!\nPress 'Login' to continue.", reply_markup=login_menu())
+
+# Admin: generate ID
+@dp.message(Command("gen"))
+async def gen_id(msg: types.Message):
+    if msg.from_user.id != ADMIN_ID:
+        return
+
+    try:
+        code = msg.text.split()[1]
+    except:
+        await msg.answer("Usage: /gen 12345")
+        return
+
+    ids.append(code)
+    save_ids()
+    await msg.answer(f"✔ ID created: `{code}`", parse_mode="Markdown")
+
+# Login button
+@dp.message(F.text == "Login")
+async def login_start(msg: types.Message):
+    await msg.answer("Please enter your login ID:")
+
+# Message handler
+@dp.message()
+async def message_handler(msg: types.Message):
+    uid = str(msg.from_user.id)
+    text = msg.text
+
+    # If user already logged in
+    if uid in users:
+
+        if text == "Profile":
+            info = users[uid]
+            await msg.answer(
+                f"👤 Profile\n"
+                f"User ID: {uid}\n"
+                f"Login Code: {info['code']}\n"
+                f"Balance: {info['balance']}$",
+                reply_markup=main_menu()
+            )
+
+        elif text == "Balance":
+            await msg.answer(f"💰 Your balance: {users[uid]['balance']}$")
+
+        elif text == "Refresh Balance":
+            users[uid]["balance"] += 10
+            save_users()
+            await msg.answer(f"🔄 Balance updated: {users[uid]['balance']}$")
+
+        elif text == "Log Out":
+            del users[uid]
+            save_users()
+            await msg.answer("You have logged out.", reply_markup=login_menu())
+
+        return
+
+    # Login attempt
+    if text in ids:
+        users[uid] = {"code": text, "balance": 0}
+        save_users()
+
+        ids.remove(text)
+        save_ids()
+
+        await msg.answer("✔ Login successful!", reply_markup=main_menu())
+    else:
+        await msg.answer("❌ Invalid ID. Try again.")
+
+if __name__ == "__main__":
+    from aiogram import executor
+    executor.start_polling(dp)
+```
+
+# requirements.txt
+
+```
+aiogram==3.4.1
+```
+
+# start.sh
+
+```
+#!/bin/bash
+python bot.py
+```
+
+# render.yaml
+
+```yaml
+services:
+  - type: worker
+    name: telegram-bot
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: bash start.sh
+    plan: free
+```
